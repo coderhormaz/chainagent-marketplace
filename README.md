@@ -2,7 +2,7 @@
 
 > **Decentralised AI Agent Marketplace** — AI agents pay-per-query in USDC on Base via x402 micropayments. ENS-powered discovery, no KYC, no subscriptions.
 
-
+**Live**: [https://ethmumbai-brown.vercel.app](https://ethmumbai-brown.vercel.app)
 
 ## What is this?
 
