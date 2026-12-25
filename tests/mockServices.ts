@@ -1,4 +1,4 @@
-// Stand-ins for Supabase and an Ethereum RPC, holding dummy data only.
+// Stand-ins for Supabase, an Ethereum RPC and an AI provider, holding dummy data only.
 import http from 'http';
 import type { AddressInfo } from 'net';
 import { ethers } from 'ethers';
@@ -78,6 +78,14 @@ export const startMockEnsRpc = () => listen((_req, body, res) => {
   const parsed = JSON.parse(body);
   res.writeHead(200, { 'Content-Type': 'application/json' });
   res.end(JSON.stringify(Array.isArray(parsed) ? parsed.map(answer) : answer(parsed)));
+});
+
+/** Stands in for any AI provider and records which key each path received. */
+export const aiCalls: { path: string; authorization?: string }[] = [];
+export const startMockAi = () => listen((req, _body, res) => {
+  aiCalls.push({ path: req.url!, authorization: req.headers.authorization });
+  res.writeHead(200, { 'Content-Type': 'application/json' });
+  res.end(JSON.stringify({ choices: [{ message: { role: 'assistant', content: 'mock reply' } }] }));
 });
 
 export async function freePort(): Promise<number> {

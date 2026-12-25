@@ -8,17 +8,19 @@ export interface ProxyCredentials {
 
 /**
  * Forward a chat completion request to the AI provider.
- * Uses per-proxy API key if available, falls back to global key.
+ * Uses the seller's API key if available. The global key is only a fallback for
+ * the global endpoint, so a seller cannot collect it with an endpoint of their own.
  */
 export async function proxyChatCompletion(body: any, creds?: ProxyCredentials) {
-  // Determine which API key to use: proxy-specific > global
-  const apiKey = (creds?.api_key && creds.api_key.length > 5)
-    ? creds.api_key
-    : config.aiProviderApiKey;
-
   const apiEndpoint = (creds?.api_endpoint && creds.api_endpoint.startsWith('http'))
     ? creds.api_endpoint
     : config.aiProviderUrl;
+
+  // Determine which API key to use: proxy-specific > global (global endpoint only)
+  const globalKey = apiEndpoint === config.aiProviderUrl ? config.aiProviderApiKey : '';
+  const apiKey = (creds?.api_key && creds.api_key.length > 5)
+    ? creds.api_key
+    : globalKey;
 
   const requestedModel = typeof body?.model === 'string' ? body.model.trim() : '';
 

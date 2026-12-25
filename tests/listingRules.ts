@@ -1,12 +1,13 @@
-// Checks that no response contains a seller key and that only the owner can change a listing.
+// Checks that API keys stay private and that only the owner can change a listing.
 // Runs the real server against mock services, so it never touches a real database or wallet.
 import assert from 'assert/strict';
 import { ethers } from 'ethers';
-import { db, ens, freePort, startMockEnsRpc, startMockSupabase } from './mockServices';
+import { aiCalls, db, ens, freePort, startMockAi, startMockEnsRpc, startMockSupabase } from './mockServices';
 
 const owner = ethers.Wallet.createRandom();
 const stranger = ethers.Wallet.createRandom();
-const SECRETS = ['dummy-key-owner-1111', 'dummy-key-stranger-2222', 'dummy-key-new-3333'];
+const PLATFORM_KEY = 'dummy-key-platform-0000';
+const SECRETS = ['dummy-key-owner-1111', 'dummy-key-stranger-2222', 'dummy-key-new-3333', PLATFORM_KEY];
 
 let base = '';
 let failed = 0;
@@ -29,7 +30,7 @@ async function call(method: string, path: string, body?: unknown, headers: Recor
     body: body === undefined ? undefined : JSON.stringify(body),
   });
   const text = await r.text();
-  for (const secret of SECRETS) assert.ok(!text.includes(secret), `${method} ${path} returned a seller key`);
+  for (const secret of SECRETS) assert.ok(!text.includes(secret), `${method} ${path} returned an API key`);
   return { status: r.status, body: JSON.parse(text) };
 }
 
@@ -44,11 +45,15 @@ async function sign(
 }
 
 async function main() {
-  const [supabase, rpc, port] = await Promise.all([startMockSupabase(), startMockEnsRpc(), freePort()]);
+  const [supabase, rpc, ai, port] = await Promise.all([
+    startMockSupabase(), startMockEnsRpc(), startMockAi(), freePort(),
+  ]);
   // Set before the server loads. dotenv does not override variables that already exist.
   process.env.SUPABASE_URL = supabase.url;
   process.env.SUPABASE_ANON_KEY = 'mock';
   process.env.L1_RPC_URL = `${rpc.url}/sepolia/mock-rpc-token`;
+  process.env.AI_PROVIDER_API_KEY = PLATFORM_KEY;
+  process.env.AI_PROVIDER_URL = `${ai.url}/platform`;
   process.env.PORT = String(port);
   base = `http://127.0.0.1:${port}`;
 
@@ -92,6 +97,33 @@ async function main() {
   await check('402 response has no key', async () => {
     const r = await call('POST', '/v1/chat/completions', { model: 'demo', messages: [] });
     assert.equal(r.status, 402);
+  });
+
+  console.log('\nAI provider keys');
+  const query = async (name: string, api_key: string, api_endpoint: string) => {
+    db.proxies.push({ id: name, ens_name: `${name}.eth`, wallet_address: stranger.address, status: 'online', api_key, api_endpoint });
+    db.proxy_models.push({
+      id: `m-${name}`, proxy_id: name, model_id: name, display_name: name, provider: 'custom',
+      price_per_1k_input: 0, price_per_1k_output: 0, is_available: true,
+    });
+    aiCalls.length = 0;
+    return call('POST', '/v1/chat/completions', { model: name, messages: [] });
+  };
+  await check("platform key is never sent to a seller's own endpoint", async () => {
+    for (const [name, key] of [['no-key', ''], ['short-key', 'abc']]) {
+      const r = await query(name, key, `${ai.url}/seller`);
+      assert.deepEqual(aiCalls, []);
+      assert.equal(r.status, 502);
+    }
+  });
+  await check("seller key is sent to the seller's own endpoint", async () => {
+    assert.equal((await query('own-key', SECRETS[1], `${ai.url}/seller`)).status, 200);
+    assert.deepEqual(aiCalls, [{ path: '/seller', authorization: `Bearer ${SECRETS[1]}` }]);
+  });
+  await check('platform key still works with the platform provider', async () => {
+    assert.equal((await query('platform', '', `${ai.url}/platform`)).status, 200);
+    assert.equal((await query('no-endpoint', '', '')).status, 200);
+    assert.deepEqual(aiCalls, [{ path: '/platform', authorization: `Bearer ${PLATFORM_KEY}` }]);
   });
 
   const model = {

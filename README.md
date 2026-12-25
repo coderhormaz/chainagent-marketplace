@@ -123,7 +123,7 @@ Set the variables below in `.env`, then open `http://localhost:3000`.
 | Variable | Purpose | Required |
 | --- | --- | --- |
 | `SUPABASE_URL`, `SUPABASE_ANON_KEY` | Sellers, models and transaction log | For the marketplace page |
-| `AI_PROVIDER_API_KEY` | Default AI key when a seller has not set one | Yes, unless every seller has a key |
+| `AI_PROVIDER_API_KEY` | Default AI key when a seller has not set one, only ever sent to `AI_PROVIDER_URL` | Yes, unless every seller has a key |
 | `AI_PROVIDER_URL` | Default chat completions endpoint | No |
 | `FALLBACK_RECIPIENT` | Wallet that receives payments for unlisted models | For paid queries without a listed seller |
 | `FALLBACK_MODELS`, `FALLBACK_PRICE_INPUT`, `FALLBACK_PRICE_OUTPUT` | Default models and prices | No |
@@ -161,7 +161,7 @@ The script requests a query, pays the 402 on Base Sepolia and retries. The payme
 npm run test:listings
 ```
 
-This starts the server against a mock database and a mock ENS resolver, then checks that no response contains a seller key and that only the owner can change a listing. It needs no accounts or network access.
+This starts the server against a mock database and a mock ENS resolver, then checks that API keys stay private and that only the owner can change a listing. It needs no accounts or network access.
 
 ## Project structure
 
