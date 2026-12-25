@@ -6,7 +6,8 @@
   "scripts": {
     "start": "ts-node src/server.ts",
     "dev": "nodemon src/server.ts",
-    "test:client": "ts-node tests/clientFlow.ts"
+    "test:client": "ts-node tests/clientFlow.ts",
+    "test:listings": "ts-node tests/listingRules.ts"
   },
   "keywords": [],
   "author": "",

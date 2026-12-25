@@ -57,11 +57,39 @@ The first response is a 402 with the payment details. After the transfer is conf
 | `POST` | `/v1/chat/completions` | AI query, payment required for paid models |
 | `GET` | `/v1/models` | Available models and prices |
 | `GET` | `/api/proxies` | Registered sellers and their models |
+| `GET` | `/api/proxies/:ensName` | One seller and its models |
 | `POST` | `/api/proxies` | Register a seller |
+| `PATCH` | `/api/proxies/:id/status` | Set a listing `online` or `offline`, owner only |
+| `POST` | `/api/models` | Add a model to a listing, owner only |
+| `DELETE` | `/api/models/:id` | Remove a model, owner only |
 | `GET` | `/api/stats` | Sellers, models, transactions and volume |
 | `GET` | `/resolve/:ensName` | Proxy details from ENS text records |
 | `GET` | `/resolve/:ensName/avatar` | ENS avatar |
 | `GET` | `/info`, `/health` | Server details and health check |
+
+Seller API keys are never returned. Responses show `has_api_key` and a masked `api_key` instead.
+
+### Owner signature
+
+The owner-only endpoints need a message signed (`personal_sign`) by the wallet registered on the listing:
+
+```
+ChainAgent Marketplace
+
+Action: set-status
+Listing: seller.eth
+Listing ID: <proxy id>
+Details: {"status":"offline"}
+Time: 2026-01-01T12:00:00.000Z
+```
+
+Send the signature as `x-wallet-signature` and the same time as `x-wallet-timestamp`. Signatures expire after 5 minutes. When an Ethereum RPC is configured, the ENS name must also still resolve to that wallet.
+
+| Action | `Details`, as JSON with no spaces and keys in this order |
+| --- | --- |
+| `set-status` | `status` |
+| `add-model` | `model_id`, `display_name`, `provider`, `price_per_1k_input`, `price_per_1k_output`, `max_context_tokens` (left out if not sent) |
+| `remove-model` | `id` |
 
 ### ENS text records
 
@@ -127,6 +155,14 @@ npm run test:client
 
 The script requests a query, pays the 402 on Base Sepolia and retries. The payment step needs `TESTER_PRIVATE_KEY` set to a test wallet that holds Base Sepolia ETH and test USDC. Use a wallet with no real funds.
 
+### Test the listing rules
+
+```bash
+npm run test:listings
+```
+
+This starts the server against a mock database and a mock ENS resolver, then checks that no response contains a seller key and that only the owner can change a listing. It needs no accounts or network access.
+
 ## Project structure
 
 ```
@@ -135,10 +171,11 @@ src/
   middleware/x402.ts      402 response and payment check
   utils/verifier.ts       USDC transfer verification
   utils/ens.ts            ENS records, avatars and wallet matching
+  utils/ownership.ts      Owner signature check for listing changes
   services/registry.ts    Sellers, models, transactions and stats
   services/ai.ts          Requests to the AI provider
 public/                   Marketplace page
-tests/                    Payment flow scripts
+tests/                    Payment flow and listing rule scripts
 skills/chainagent-x402/   Instructions for AI agents
 ```
 
@@ -148,7 +185,8 @@ skills/chainagent-x402/   Instructions for AI agents
 - The marketplace is not fully decentralised. Payments are on-chain, but the seller list is stored in Supabase and queries pass through this server. The `proxy_url` a seller submits is saved but not called.
 - The marketplace page lists sellers from the database. ENS is used for lookups and wallet checks, not for finding sellers.
 - When several sellers list the same model, the first match is used.
-- The web page has no wallet connection, so the USDC transfer is made in a separate wallet.
+- The web page uses a browser wallet only to sign listing changes. The USDC transfer is made separately.
+- Smart contract wallets cannot sign listing changes yet.
 - Streaming responses are not supported.
 
 ## Possible improvements

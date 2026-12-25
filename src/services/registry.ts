@@ -28,6 +28,20 @@ export interface ModelEntry {
   is_available: boolean;
 }
 
+export type PublicProxy = Omit<ProxyEntry, 'api_key'> & {
+  api_key: '••••••' | '';
+  has_api_key: boolean;
+};
+
+/** Every response that includes a proxy must go through this, so the seller's key stays on the server. */
+export function toPublicProxy(proxy: ProxyEntry): PublicProxy {
+  return {
+    ...proxy,
+    api_key: proxy.api_key ? '••••••' : '',
+    has_api_key: !!proxy.api_key,
+  };
+}
+
 // ── Proxies ─────────────────────────────────────────────────
 
 export async function listProxies(): Promise<ProxyEntry[]> {
@@ -120,6 +134,18 @@ export async function addModel(model: {
     .single();
 
   if (error) throw error;
+  return data;
+}
+
+export async function getModelById(modelId: string): Promise<ModelEntry | null> {
+  const supabase = getSupabaseClient();
+  const { data, error } = await supabase
+    .from('proxy_models')
+    .select('*')
+    .eq('id', modelId)
+    .single();
+
+  if (error) return null;
   return data;
 }
 

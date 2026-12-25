@@ -178,6 +178,29 @@ dom.btnRegister.addEventListener('click', async () => {
   finally { dom.btnRegister.disabled = false; dom.btnRegister.textContent = 'Register Proxy'; }
 });
 
+/* ── Owner signature ─────────────────────────────────────── */
+// Keep the message in sync with buildOwnerMessage() in src/utils/ownership.ts.
+async function signAsOwner(action, proxy, details) {
+  if (!window.ethereum) throw new Error('A browser wallet such as MetaMask is needed to prove you own this listing.');
+  const [account] = await window.ethereum.request({ method: 'eth_requestAccounts' });
+  if (account?.toLowerCase() !== proxy.wallet_address.toLowerCase()) {
+    throw new Error(`Switch your wallet to ${proxy.wallet_address}, the wallet registered for ${proxy.ens_name}.`);
+  }
+  const time = new Date().toISOString();
+  const message = [
+    'ChainAgent Marketplace',
+    '',
+    `Action: ${action}`,
+    `Listing: ${proxy.ens_name}`,
+    `Listing ID: ${proxy.id}`,
+    `Details: ${JSON.stringify(details)}`,
+    `Time: ${time}`,
+  ].join('\n');
+  const hex = '0x' + [...new TextEncoder().encode(message)].map(b => b.toString(16).padStart(2, '0')).join('');
+  const signature = await window.ethereum.request({ method: 'personal_sign', params: [hex, account] });
+  return { 'x-wallet-signature': signature, 'x-wallet-timestamp': time };
+}
+
 /* ── Add Model ───────────────────────────────────────────── */
 dom.btnAddModel.addEventListener('click', async () => {
   const proxy_id = dom.modProxy.value;
@@ -188,13 +211,17 @@ dom.btnAddModel.addEventListener('click', async () => {
   const price_per_1k_output = parseFloat(dom.modOutput.value);
   const max_context_tokens = parseInt(dom.modCtx.value) || 128000;
   if (!proxy_id || !model_id || !display_name) { showMsg(dom.modResult, 'error', 'Proxy, Model ID, and Name required.'); return; }
+  const proxy = allProxies.find(p => String(p.id) === proxy_id);
+  const details = { model_id, display_name, provider, price_per_1k_input, price_per_1k_output, max_context_tokens };
 
   dom.btnAddModel.disabled = true;
-  dom.btnAddModel.innerHTML = '<span class="spin"></span>Adding…';
+  dom.btnAddModel.innerHTML = '<span class="spin"></span>Sign in your wallet…';
   try {
+    const ownerHeaders = await signAsOwner('add-model', proxy, details);
+    dom.btnAddModel.innerHTML = '<span class="spin"></span>Adding…';
     const r = await fetch(`${API}/api/models`, {
-      method: 'POST', headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({ proxy_id, model_id, display_name, provider, price_per_1k_input, price_per_1k_output, max_context_tokens }),
+      method: 'POST', headers: { 'Content-Type': 'application/json', ...ownerHeaders },
+      body: JSON.stringify({ proxy_id, ...details }),
     });
     const d = await r.json();
     if (!r.ok) throw new Error(d.error || 'Failed');

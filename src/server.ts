@@ -14,15 +14,19 @@ import {
   resolveEnsAvatar,
   verifyEnsWalletBinding,
 } from './utils/ens';
+import { assertListingOwner, OwnerCheckError } from './utils/ownership';
 import {
   listProxies,
   getProxy,
+  getProxyById,
   registerProxy,
   updateProxyStatus,
   addModel,
+  getModelById,
   removeModel,
   listAllModels,
   getStats,
+  toPublicProxy,
 } from './services/registry';
 
 const app = express();
@@ -117,13 +121,7 @@ app.get('/resolve/:ensName/avatar', async (req, res) => {
 app.get('/api/proxies', async (_req, res) => {
   try {
     const proxies = await listProxies();
-    // Strip API keys from public response — only show if configured
-    const safe = proxies.map(p => ({
-      ...p,
-      api_key: p.api_key ? '••••••' : '',  // Never expose the actual key
-      has_api_key: !!p.api_key,
-    }));
-    res.json({ proxies: safe });
+    res.json({ proxies: proxies.map(toPublicProxy) });
   } catch (e: any) {
     res.status(500).json({ error: e.message });
   }
@@ -133,7 +131,7 @@ app.get('/api/proxies/:ensName', async (req, res) => {
   try {
     const proxy = await getProxy(normalizeEnsName(req.params.ensName));
     if (!proxy) { res.status(404).json({ error: 'Not found' }); return; }
-    res.json(proxy);
+    res.json(toPublicProxy(proxy));
   } catch (e: any) {
     res.status(400).json({ error: e.message });
   }
@@ -166,37 +164,81 @@ app.post('/api/proxies', async (req, res) => {
       api_endpoint,
     });
 
-    res.status(201).json(proxy);
+    res.status(201).json(toPublicProxy(proxy));
   } catch (e: any) {
     res.status(400).json({ error: e.message });
   }
 });
 
+// ── Listing changes (owner's wallet signature required) ─────
+function sendChangeError(res: express.Response, e: any) {
+  res.status(e instanceof OwnerCheckError ? e.status : 500).json({ error: e.message });
+}
+
 app.patch('/api/proxies/:id/status', async (req, res) => {
   try {
-    await updateProxyStatus(req.params.id, req.body.status);
+    const status = req.body?.status;
+    if (status !== 'online' && status !== 'offline') {
+      res.status(400).json({ error: 'status must be "online" or "offline"' });
+      return;
+    }
+
+    const proxy = await getProxyById(req.params.id);
+    if (!proxy) { res.status(404).json({ error: 'Not found' }); return; }
+
+    await assertListingOwner(req, proxy, 'set-status', { status });
+    await updateProxyStatus(proxy.id, status);
     res.json({ success: true });
   } catch (e: any) {
-    res.status(500).json({ error: e.message });
+    sendChangeError(res, e);
   }
 });
 
-// ── Model management ────────────────────────────────────────
+const isText = (v: unknown): v is string => typeof v === 'string' && v.trim() !== '';
+const isPrice = (v: unknown): v is number => typeof v === 'number' && Number.isFinite(v) && v >= 0;
+
 app.post('/api/models', async (req, res) => {
   try {
-    const model = await addModel(req.body);
+    const {
+      proxy_id, model_id, display_name, provider,
+      price_per_1k_input, price_per_1k_output, max_context_tokens,
+    } = req.body ?? {};
+
+    if (!proxy_id || !isText(model_id) || !isText(display_name) || !isText(provider)) {
+      res.status(400).json({ error: 'proxy_id, model_id, display_name, and provider are required' });
+      return;
+    }
+    if (!isPrice(price_per_1k_input) || !isPrice(price_per_1k_output)) {
+      res.status(400).json({ error: 'price_per_1k_input and price_per_1k_output must be numbers, 0 or higher' });
+      return;
+    }
+
+    const proxy = await getProxyById(proxy_id);
+    if (!proxy) { res.status(404).json({ error: 'Proxy not found' }); return; }
+
+    // Only these signed fields are saved; anything else in the body is ignored.
+    const details = {
+      model_id, display_name, provider, price_per_1k_input, price_per_1k_output, max_context_tokens,
+    };
+    await assertListingOwner(req, proxy, 'add-model', details);
+    const model = await addModel({ proxy_id: proxy.id, ...details });
     res.status(201).json(model);
   } catch (e: any) {
-    res.status(500).json({ error: e.message });
+    sendChangeError(res, e);
   }
 });
 
 app.delete('/api/models/:id', async (req, res) => {
   try {
-    await removeModel(req.params.id);
+    const model = await getModelById(req.params.id);
+    const proxy = model && await getProxyById(model.proxy_id);
+    if (!model || !proxy) { res.status(404).json({ error: 'Not found' }); return; }
+
+    await assertListingOwner(req, proxy, 'remove-model', { id: model.id });
+    await removeModel(model.id);
     res.json({ success: true });
   } catch (e: any) {
-    res.status(500).json({ error: e.message });
+    sendChangeError(res, e);
   }
 });
 
@@ -204,13 +246,7 @@ app.delete('/api/models/:id', async (req, res) => {
 app.get('/registry', async (_req, res) => {
   try {
     const proxies = await listProxies();
-    // Strip API keys — same as /api/proxies
-    const safe = proxies.map(p => ({
-      ...p,
-      api_key: p.api_key ? '••••••' : '',
-      has_api_key: !!p.api_key,
-    }));
-    res.json({ proxies: safe });
+    res.json({ proxies: proxies.map(toPublicProxy) });
   } catch (e: any) {
     res.status(500).json({ error: e.message });
   }
