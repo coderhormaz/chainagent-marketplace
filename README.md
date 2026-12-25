@@ -200,7 +200,7 @@ skills/chainagent-x402/   Instructions for AI agents
 
 ## License
 
-No licence has been added to the project yet. Some folders under `skills/` have their own licence files.
+No licence has been added to the project yet.
 
 ## Author
 
