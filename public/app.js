@@ -111,14 +111,14 @@ function renderProxies(proxies) {
           <span class="pc-ens">${esc(p.ens_name)}</span>
           <span style="display:flex;gap:6px;align-items:center">
             ${p.has_api_key ? '<span class="pc-badge pc-badge-on" title="API key configured" style="font-size:.58rem">🔑 KEY</span>' : ''}
-            <span class="pc-badge ${badge}">${p.status}</span>
+            <span class="pc-badge ${badge}">${esc(p.status)}</span>
           </span>
         </div>
         <div class="pc-desc">${esc(p.description || 'No description.')}</div>
         <div class="pc-tags">${models.map(m => `<span class="pc-tag" title="${esc(m.provider)}">${esc(m.display_name)}</span>`).join('')}</div>
         <div class="pc-meta">
           <span>${cheapest !== null ? `From <span class="pc-price">${cheapest.toFixed(4)}</span> USDC` : ''} · ${models.length} model${models.length !== 1 ? 's' : ''}</span>
-          <span class="pc-earned">Queries: ${p.total_queries || 0} · ${parseFloat(p.total_earned_usdc || 0).toFixed(2)} USDC</span>
+          <span class="pc-earned">Queries: ${esc(p.total_queries || 0)} · ${parseFloat(p.total_earned_usdc || 0).toFixed(2)} USDC</span>
         </div>
       </div>`;
   }).join('');
@@ -135,7 +135,7 @@ dom.search.addEventListener('input', () => {
 
 function populateProxySelect(proxies) {
   dom.modProxy.innerHTML = '<option value="">Select proxy…</option>' +
-    proxies.map(p => `<option value="${p.id}">${esc(p.ens_name)}</option>`).join('');
+    proxies.map(p => `<option value="${esc(p.id)}">${esc(p.ens_name)}</option>`).join('');
 }
 
 /* ── Models ──────────────────────────────────────────────── */
@@ -146,7 +146,7 @@ async function loadModels() {
     const models = d.data || [];
     const unique = [...new Map(models.map(m => [m.id, m])).values()];
     dom.tryModel.innerHTML = unique.map(m =>
-      `<option value="${esc(m.id)}">${esc(m.display_name || m.id)} — ${m.pricing.per_1k_input_tokens} / ${m.pricing.per_1k_output_tokens} USDC</option>`
+      `<option value="${esc(m.id)}">${esc(m.display_name || m.id)} — ${esc(m.pricing.per_1k_input_tokens)} / ${esc(m.pricing.per_1k_output_tokens)} USDC</option>`
     ).join('');
   } catch {
     dom.tryModel.innerHTML = '<option>Error loading</option>';
@@ -289,7 +289,7 @@ function showAiResponse(body) {
   let html = `<div class="ai-text">${esc(text)}</div>`;
   html += `<div class="ai-meta">`;
   html += `<span>Model: <strong>${esc(model)}</strong></span>`;
-  if (usage) html += `<span>Tokens: ${usage.prompt_tokens || 0} in / ${usage.completion_tokens || 0} out</span>`;
+  if (usage) html += `<span>Tokens: ${esc(usage.prompt_tokens || 0)} in / ${esc(usage.completion_tokens || 0)} out</span>`;
   html += `</div>`;
   html += `<details class="ai-raw"><summary>View raw JSON</summary><pre class="codeblock">${esc(JSON.stringify(body, null, 2))}</pre></details>`;
   dom.preOk.innerHTML = html;
@@ -314,8 +314,7 @@ function showMsg(el, type, msg) {
   setTimeout(() => { el.style.display = 'none'; }, 6000);
 }
 
+// Safe in element text and in quoted attribute values.
 function esc(s) {
-  const d = document.createElement('div');
-  d.textContent = s || '';
-  return d.innerHTML;
+  return String(s ?? '').replace(/[&<>"']/g, c => `&#${c.charCodeAt(0)};`);
 }
